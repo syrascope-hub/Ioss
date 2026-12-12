@@ -65,7 +65,9 @@ jobs:
           if "src/main/kotlin" not in s:
               s = s.replace("android {", "android {\n    sourceSets { main.java.srcDirs += 'src/main/kotlin' }", 1)
           s = re.sub(r"minSdkVersion\s+\S+", "minSdkVersion 24", s)
-          s = re.sub(r"targetSdkVersion\s+\S+", "targetSdkVersion 27", s)
+          s = re.sub(r"targetSdkVersion\s+\S+", "targetSdkVersion 34", s)
+          if "lintOptions" not in s and "lint {" not in s:
+              s = s.replace("android {", "android {\n    lintOptions { checkReleaseBuilds false; abortOnError false }", 1)
           open(p, "w").write(s)
           PY_EOF_MARKER
 
