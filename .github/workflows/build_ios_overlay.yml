@@ -1,0 +1,82 @@
+name: Build iOS Overlay APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.19.6'
+          channel: 'stable'
+
+      - name: Locate and extract the project zip committed in the repo
+        run: |
+          ZIP_PATH=$(find . -maxdepth 2 -iname "ios_overlay.zip" | head -n1)
+          if [ -z "$ZIP_PATH" ]; then
+            echo "لم أجد ios_overlay.zip في جذر المستودع أو داخل مجلد فرعي بعمق واحد."
+            echo "تأكد أنك رفعت الملف كملف zip حقيقي (Upload files) وليس نصاً ملصوقاً."
+            exit 1
+          fi
+          echo "Found: $ZIP_PATH"
+          mkdir -p extracted
+          unzip -q "$ZIP_PATH" -d extracted
+          echo "---- extracted contents ----"
+          find extracted -maxdepth 3
+
+      - name: Scaffold a fresh Flutter Android project
+        run: flutter create --org com.example --platforms=android ios_overlay
+
+      - name: Merge custom files into the fresh scaffold
+        run: |
+          SRC=extracted/ios_overlay
+          DST=ios_overlay
+
+          cp -f "$SRC/lib/main.dart" "$DST/lib/main.dart"
+          cp -f "$SRC/pubspec.yaml" "$DST/pubspec.yaml"
+          cp -f "$SRC/android/app/src/main/AndroidManifest.xml" "$DST/android/app/src/main/AndroidManifest.xml"
+
+          mkdir -p "$DST/android/app/src/main/kotlin/com/example/ios_overlay"
+          cp -f "$SRC"/android/app/src/main/kotlin/com/example/ios_overlay/*.kt \
+                "$DST/android/app/src/main/kotlin/com/example/ios_overlay/"
+
+          mkdir -p "$DST/android/app/src/main/res/xml"
+          cp -f "$SRC/android/app/src/main/res/xml/accessibility_service_config.xml" \
+                "$DST/android/app/src/main/res/xml/accessibility_service_config.xml"
+          cp -f "$SRC/android/app/src/main/res/values/strings.xml" \
+                "$DST/android/app/src/main/res/values/strings.xml"
+
+          python3 - << 'PY_EOF_MARKER'
+          import re
+          p = "ios_overlay/android/app/build.gradle"
+          s = open(p).read()
+          if "src/main/kotlin" not in s:
+              s = s.replace("android {", "android {\n    sourceSets { main.java.srcDirs += 'src/main/kotlin' }", 1)
+          s = re.sub(r"minSdkVersion\s+\S+", "minSdkVersion 24", s)
+          s = re.sub(r"targetSdkVersion\s+\S+", "targetSdkVersion 27", s)
+          open(p, "w").write(s)
+          PY_EOF_MARKER
+
+      - name: Build release APK
+        run: |
+          cd ios_overlay
+          flutter pub get
+          flutter build apk --release
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-overlay-apk
+          path: ios_overlay/build/app/outputs/flutter-apk/app-release.apk
